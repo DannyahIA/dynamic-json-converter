@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  freepascal:
+    name: Free Pascal tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Free Pascal
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fpc
+
+      - name: Build test suite
+        run: |
+          mkdir -p build
+          fpc -Mdelphi -gh -Fusrc -FUbuild -FEbuild tests/ConverterTests.dpr
+
+      - name: Run test suite (fail on leaks too)
+        run: |
+          set -o pipefail
+          ./build/ConverterTests 2>heaptrc.log
+          if grep -q "unfreed memory blocks" heaptrc.log; then
+            echo "Memory leaks detected:"
+            cat heaptrc.log
+            exit 1
+          fi
+
+      - name: Build console example
+        run: fpc -Mdelphi -Fusrc -FUbuild -FEbuild examples/console/ConsoleExample.dpr
