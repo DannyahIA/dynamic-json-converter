@@ -11,7 +11,7 @@ program ConsoleExample;
 {$APPTYPE CONSOLE}
 
 uses
-  SysUtils, Classes, Generics.Collections, NTConverter;
+  SysUtils, Classes, Generics.Collections, TConverter;
 
 type
   TProduct = class(TPersistent)
