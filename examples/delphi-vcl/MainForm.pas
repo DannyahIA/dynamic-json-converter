@@ -7,7 +7,7 @@ interface
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls,
-  System.Generics.Collections, NTConverter;
+  System.Generics.Collections, TConverter;
 
 type
   TProduct = class(TPersistent)
@@ -78,7 +78,7 @@ begin
       MemoResult.Lines.Add('Back to JSON:');
       MemoResult.Lines.Add(Converter.ObjectToJson(Store));
     except
-      on E: ENTConverterError do
+      on E: ETConverterError do
         MemoResult.Lines.Text := 'Conversion error: ' + E.Message;
     end;
   finally
