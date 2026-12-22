@@ -25,7 +25,7 @@ jobs:
         run: |
           set -o pipefail
           ./build/ConverterTests 2>heaptrc.log
-          if grep -q "unfreed memory blocks" heaptrc.log; then
+          if grep -qE "^[1-9][0-9]* unfreed memory blocks" heaptrc.log; then
             echo "Memory leaks detected:"
             cat heaptrc.log
             exit 1
