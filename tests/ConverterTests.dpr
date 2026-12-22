@@ -21,7 +21,7 @@ uses
 {$ELSE}
   Data.DB, FireDAC.Comp.Client,
 {$ENDIF}
-  NTJson, NTConverter;
+  TJson, TConverter;
 
 type
   TStatus = (stNew, stPaid, stShipped);
@@ -124,7 +124,7 @@ begin
     AProc;
     Check(False, AName + ' (no exception raised)');
   except
-    on E: ENTConverterError do
+    on E: ETConverterError do
       Check(True, AName);
     on E: Exception do
       Check(False, AName + ' (wrong exception: ' + E.ClassName + ': ' +
@@ -396,10 +396,10 @@ begin
 
   TestRoundTrip;
   TestOverwriteAndNull;
-  CheckRaises('invalid json raises ENTConverterError', @RaiseInvalidJson);
-  CheckRaises('wrong root type raises ENTConverterError', @RaiseWrongRoot);
-  CheckRaises('unknown enum name raises ENTConverterError', @RaiseBadEnum);
-  CheckRaises('nil object raises ENTConverterError', @RaiseNilObject);
+  CheckRaises('invalid json raises ETConverterError', @RaiseInvalidJson);
+  CheckRaises('wrong root type raises ETConverterError', @RaiseWrongRoot);
+  CheckRaises('unknown enum name raises ETConverterError', @RaiseBadEnum);
+  CheckRaises('nil object raises ETConverterError', @RaiseNilObject);
   TestRootList;
   TestInterfaceFacade;
   TestDataset;
