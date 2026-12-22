@@ -9,7 +9,7 @@ code with a dual-compiler library.
 ### Added
 
 - **Free Pascal support.** The library now compiles unchanged with
-  Delphi and Free Pascal: bundled JSON DOM/parser/writer (`NTJson`)
+  Delphi and Free Pascal: bundled JSON DOM/parser/writer (`TJson`)
   instead of `System.JSON`/`fpjson`, classic `TypInfo` RTTI over
   published properties, and plain `TDataSet` instead of FireDAC.
 - **`TObjectList<T>` DTO properties**, both directions, with defined
@@ -36,7 +36,7 @@ code with a dual-compiler library.
 - Date roundtrip was broken (`TDate` serialized as a number); dates are
   ISO 8601 in both directions now.
 - Invalid JSON caused an Access Violation; it now raises
-  `ENTConverterError` with a clear message.
+  `ETConverterError` with a clear message.
 - `TArray<string>` elements silently disappeared when serializing;
   primitive arrays work in both directions.
 - `Int64` was omitted/rejected; it roundtrips exactly, beyond Double

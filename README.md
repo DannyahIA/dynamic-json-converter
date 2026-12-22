@@ -38,7 +38,7 @@ implemented, dual-compiler support, tests and CI. See
   `TJsonConverter` is the concrete class. Root-list operations live on
   the generic class `TListConverter<T>` (Free Pascal 3.2 cannot
   implement generic methods on a non-generic class).
-- **Bundled JSON layer.** `src/NTJson.pas` is a small JSON DOM, parser
+- **Bundled JSON layer.** `src/TJson.pas` is a small JSON DOM, parser
   and writer, so behaviour does not depend on Delphi's `System.JSON`
   versus Free Pascal's `fpjson`. No regular expressions anywhere.
 - **Datasets are plain `TDataSet`.** JSON ↔ dataset and dataset ↔ object
@@ -48,11 +48,11 @@ implemented, dual-compiler support, tests and CI. See
 
 ## Usage
 
-Add `src/` to your project's search path and use `NTConverter`.
+Add `src/` to your project's search path and use `TConverter`.
 
 ```pascal
 uses
-  Classes, Generics.Collections, NTConverter;
+  Classes, Generics.Collections, TConverter;
 
 type
   TProduct = class(TPersistent)
@@ -157,7 +157,7 @@ cursor position.
 - `DatasetToArray` returns a new array; the caller owns and must free
   every object in it.
 - Invalid JSON, wrong root types, `nil` arguments and unsupported types
-  raise `ENTConverterError` with a clear message — never an Access
+  raise `ETConverterError` with a clear message — never an Access
   Violation for bad input.
 
 ## Limitations
