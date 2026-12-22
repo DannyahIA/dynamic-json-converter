@@ -1,129 +1,207 @@
-### Procedure: `TSomeClass.JSONToObject`
+# dynamic-json-converter
 
-This procedure maps the fields of a `TJSONObject` to the corresponding properties of a Delphi object (`TObject`). It uses **RTTI (Run-Time Type Information)** to dynamically access object properties and assign values from the JSON, supporting both simple types (like integers, strings, and dates) and complex types (like dynamic arrays).
+A dynamic JSON ↔ Object Pascal converter built from scratch with RTTI:
+nested objects are created at runtime, with no hand-written field mapping
+per DTO. It also converts between JSON, datasets and objects.
 
-#### Parameters:
-- `AObject: TObject`: The object instance to which the JSON data will be mapped.
-- `AJSON: TJSONObject`: The JSON object containing the data that will populate `AObject`.
+**One codebase, two compilers:** the library compiles unchanged with
+**Delphi** and **Free Pascal**, and the test suite runs in CI on Free
+Pascal.
 
----
+> Status: **closed / archived.** This project was revisited, fixed,
+> documented and closed. It is not under active maintenance.
 
-### Detailed Step-by-Step Documentation:
+## Why it exists
 
-1. **RTTI Context Initialization**
-   ```pascal
-   Context := TRttiContext.Create;
-   ```
-   - The **`TRttiContext`** is created to access metadata about the object at runtime. It enables us to retrieve information about the object's properties and methods.
+After 6 months to a year working with Object Pascal, the available
+JSON-to-object converters all required manual, field-by-field mapping.
+For DTOs with dozens of fields and objects inside objects, that does not
+scale. So this converter was written by hand, running entirely at
+runtime: it reads the JSON, discovers the object's published properties
+through RTTI, and creates child objects dynamically. It started with
+simple non-nested JSON, then the reverse direction, then multi-level
+JSON with arrays of objects, dates and lists.
 
-2. **Iterating Through JSON Pairs**
-   ```pascal
-   for JsonPair in AJSON do
-   ```
-   - This loop iterates over each key-value pair in the provided `TJSONObject`. Each `JsonPair` consists of a key (`JsonString`) and a value (`JsonValue`).
+The code was written long before it was published on GitHub (October
+2024 is the publication date, not the creation date). Years later it was
+revisited and closed properly: bugs fixed, `TObjectList<T>` properties
+implemented, dual-compiler support, tests and CI. See
+[CHANGELOG.md](CHANGELOG.md).
 
-3. **Get Object Property**
-   ```pascal
-   Prop := RttiType.GetProperty(JsonPair.JsonString.Value);
-   ```
-   - For each JSON key, the corresponding property of the object (`AObject`) is retrieved using RTTI. `RttiType` represents the class type of the object, and `GetProperty` looks for a matching property name.
+## Design
 
-4. **Handling Dynamic Arrays**
-   ```pascal
-   if (Prop.PropertyType.TypeKind = tkDynArray) and (JsonPair.JsonValue is TJSONArray) then
-   ```
-   - If the property is a dynamic array and the JSON value is a JSON array (`TJSONArray`), the procedure proceeds with handling arrays.
+- **RTTI is the engine.** Mapping uses classic `TypInfo` RTTI over
+  `published` properties — the common denominator of Delphi and Free
+  Pascal. DTOs descend from `TPersistent` (or use the `$M+` directive)
+  and publish the mapped members. DTOs implement no interfaces.
+- **The facade is an interface.** Program against `IJsonConverter`;
+  `TJsonConverter` is the concrete class. Root-list operations live on
+  the generic class `TListConverter<T>` (Free Pascal 3.2 cannot
+  implement generic methods on a non-generic class).
+- **Bundled JSON layer.** `src/NTJson.pas` is a small JSON DOM, parser
+  and writer, so behaviour does not depend on Delphi's `System.JSON`
+  versus Free Pascal's `fpjson`. No regular expressions anywhere.
+- **Datasets are plain `TDataSet`.** JSON ↔ dataset and dataset ↔ object
+  work with FireDAC, ClientDataSet, MemDataset or any other descendant.
+  The library depends on none of them; FireDAC is just one possible
+  dataset, not a requirement.
 
-   - **Array Handling**:
-     1. **Initialize the Array**:
-        ```pascal
-        SetLength(TValueArray, JsonArray.Count);
-        ```
-        The procedure creates an array (`TValueArray`) of `TValue` with the same size as the JSON array.
+## Usage
 
-     2. **Determine Array Element Class**:
-        ```pascal
-        ElemClass := (Prop.PropertyType as TRttiDynamicArrayType).ElementType.AsInstance.MetaclassType;
-        ```
-        RTTI is used to retrieve the class of the elements in the dynamic array. This allows the procedure to dynamically create objects for each array element.
+Add `src/` to your project's search path and use `NTConverter`.
 
-     3. **Populate Array**:
-        ```pascal
-        SubObject := ElemClass.Create;
-        JSONToObject(SubObject, JsonArray.Items[I] as TJSONObject);
-        TValueArray[I] := TValue.From(SubObject);
-        ```
-        For each item in the JSON array:
-        - A new instance of the element class (`SubObject`) is created.
-        - The procedure recursively calls `JSONToObject` to populate the nested object with JSON data.
-        - The object is then added to `TValueArray` as a `TValue`.
+```pascal
+uses
+  Classes, Generics.Collections, NTConverter;
 
-     4. **Assign Array to Object Property**:
-        ```pascal
-        ArrayValue := TValue.FromArray(Prop.PropertyType.Handle, TValueArray);
-        Prop.SetValue(AObject, ArrayValue);
-        ```
-        The dynamic array is converted to `TValue` and assigned to the property of the object (`AObject`).
+type
+  TProduct = class(TPersistent)
+  private
+    FId: Int64;
+    FName: string;
+    FPrice: Double;
+  published
+    property Id: Int64 read FId write FId;
+    property Name: string read FName write FName;
+    property Price: Double read FPrice write FPrice;
+  end;
 
-5. **Handling Simple Types (Strings, Numbers, Booleans)**
-   - If the property is not an array, the procedure handles simple data types like strings, integers, booleans, and dates.
+  TStore = class(TPersistent)
+  private
+    FName: string;
+    FProducts: TObjectList<TProduct>;
+  public
+    destructor Destroy; override;
+  published
+    property Name: string read FName write FName;
+    property Products: TObjectList<TProduct> read FProducts write FProducts;
+  end;
 
-   - **Null Values**:
-     ```pascal
-     if JsonPair.JsonValue.Null then
-        Prop.SetValue(AObject, TValue.Empty);
-     ```
-     If the JSON value is null, the property is set to an empty value.
+destructor TStore.Destroy;
+begin
+  FProducts.Free;
+  inherited Destroy;
+end;
 
-   - **Numbers**:
-     ```pascal
-     if Prop.PropertyType.Handle = TypeInfo(integer) then
-        Prop.SetValue(AObject, TValue.From<integer>(TJSONNumber(JsonPair.JsonValue).AsInt))
-     ```
-     If the property is of type `integer` or `double`, the JSON number is converted and assigned.
+// Element classes of TObjectList<T> properties are resolved by name:
+TJsonConverter.RegisterDtoClass(TProduct);
 
-   - **Booleans**:
-     ```pascal
-     if JsonPair.JsonValue is TJSONTrue then
-        Prop.SetValue(AObject, TValue.From<Boolean>(True))
-     ```
-     JSON `true` and `false` values are assigned as booleans.
+var
+  Converter: IJsonConverter;
+  Store: TStore;
+begin
+  Converter := TJsonConverter.Create;
+  Store := TStore.Create;
+  try
+    Converter.JsonToObject(
+      '{"Name":"Main Store","Products":[' +
+      '{"Id":1,"Name":"Keyboard","Price":199.9}]}', Store);
+    WriteLn(Converter.ObjectToJson(Store));
+  finally
+    Store.Free;
+  end;
+end;
+```
 
-   - **Strings**:
-     ```pascal
-     if JsonPair.JsonValue is TJSONString then
-        Prop.SetValue(AObject, TValue.From<string>(TJSONString(JsonPair.JsonValue).Value))
-     ```
-     If the value is a string, it is directly assigned to the property.
+Root lists:
 
-   - **Dates**:
-     ```pascal
-     if Prop.PropertyType.Handle = TypeInfo(TDate) then
-        Prop.SetValue(AObject, TValue.From<TDate>(ISO8601ToDate(TJSONString(JsonPair.JsonValue).Value, False)))
-     ```
-     Strings that represent dates are converted to `TDate` or `TDateTime` using the `ISO8601ToDate` function and assigned.
+```pascal
+TListConverter<TProduct>.JsonToList(JsonText, ProductList);
+JsonText := TListConverter<TProduct>.ListToJson(ProductList);
+TListConverter<TProduct>.DatasetToList(DataSet, ProductList);
+TListConverter<TProduct>.ListToDataset(ProductList, DataSet);
+```
 
-6. **Unsupported Types Handling**
-   - If the JSON value does not match a supported type, an exception is raised:
-     ```pascal
-     raise Exception.CreateFmt('Tipo de JSON não suportado para a propriedade "%s".', [Prop.Name]);
-     ```
+Datasets through the facade:
 
-7. **RTTI Context Cleanup**
-   ```pascal
-   finally
-     Context.Free;
-   end;
-   ```
-   - The RTTI context is freed to release memory resources once the procedure completes.
+```pascal
+Converter.JsonToDataset(JsonArrayText, DataSet); // appends records
+JsonText := Converter.DatasetToJson(DataSet);    // cursor is restored
+Converter.DatasetToObject(DataSet, Person);      // current record
+Converter.ObjectToDataset(Person, DataSet);      // appends one record
+```
 
----
+## Supported types
 
-### Key Points to Consider for Maintenance:
-- **Recursion**: The function is recursive for nested JSON objects, making it capable of handling complex data structures.
-- **Array Handling**: Dynamic arrays require special handling due to their complex nature. Ensure that `ElemClass` is correctly identified for all array elements.
-- **Exception Handling**: The procedure includes exception handling to manage invalid JSON structures and unexpected property types.
-- **Supported Types**: The current version supports integers, doubles, booleans, strings, dates, and dynamic arrays. If you need to support additional types, extend the type-checking logic in the appropriate sections.
-- **RTTI Performance**: While RTTI is powerful, it may introduce performance overhead in large datasets. Consider optimizing if necessary.
+| JSON | Pascal property |
+|---|---|
+| string | `string`, `Char` |
+| number (integer) | `Integer` and smaller, `Int64` (exact, beyond Double precision) |
+| number | `Double`, `Single`, `Currency` |
+| boolean | `Boolean` |
+| string (ISO 8601) | `TDate`, `TDateTime`, `TTime` |
+| string (value name) | enums, both directions |
+| object | nested DTO class (created at runtime) |
+| array | `TArray<T>` of primitives, enums, dates or DTOs |
+| array | `TObjectList<TDto>` property |
+| null | default value; `nil` for objects/lists, empty for arrays |
 
-By following this documentation, future modifications should be easier, as each section clearly explains its purpose and behavior.
+Dataset fields: string/wide/memo, integer sizes, `ftLargeint`, float,
+currency/BCD, boolean, date/time/datetime. Missing JSON fields and JSON
+`null` clear the field. Numbers are always parsed and written with `.`
+as the decimal separator, regardless of locale: `"1.5"` never becomes
+`15` on a comma-decimal machine. Dataset → JSON restores the original
+cursor position.
+
+## Ownership (memory)
+
+- Whoever creates an object or list frees it.
+- Nested objects, dynamic-array elements and `TObjectList<T>` items
+  created by the converter are owned by the receiving DTO: its
+  destructor must free them (see the examples).
+- Overwriting a nested-object, array or list property frees the
+  previously owned value first. Converting twice into the same DTO does
+  not leak.
+- List methods clear the receiving list first (freeing previous items
+  when `OwnsObjects` is `True`, the default).
+- `DatasetToArray` returns a new array; the caller owns and must free
+  every object in it.
+- Invalid JSON, wrong root types, `nil` arguments and unsupported types
+  raise `ENTConverterError` with a clear message — never an Access
+  Violation for bad input.
+
+## Limitations
+
+- Property names must match JSON keys / field names exactly (no rename
+  attributes or case conversion). Unknown JSON keys are ignored.
+- Only `published` properties are mapped (classic RTTI, by design, for
+  dual-compiler support).
+- DTO constructors do not run for converter-created nested objects
+  (instances are created through the metaclass); keep DTOs plain and
+  free children in the destructor.
+- `TObjectList<T>` element classes must be resolvable by name: call
+  `TJsonConverter.RegisterDtoClass(TMyItem)` once. Classes seen as roots
+  or nested objects are registered automatically.
+- Nested dynamic arrays (`TArray<TArray<...>>`), sets, records and
+  interface properties are not supported and raise an explicit error.
+
+## Tests
+
+One console suite, both compilers, 40 cases (roundtrips, `TObjectList<T>`,
+arrays, `Int64`, ISO dates, enums, `null`, invalid JSON, dataset
+conversions, cursor restore, interface facade):
+
+```bash
+# Free Pascal (heaptrc leak reporting with -gh)
+fpc -Mdelphi -gh -Fusrc -FUbuild -FEbuild tests/ConverterTests.dpr
+./build/ConverterTests
+```
+
+Delphi: open `tests/ConverterTests.dpr`, build and run. Memory leaks are
+reported on shutdown. The dataset part of the suite uses `TMemDataset`
+on Free Pascal and `TFDMemTable` on Delphi — test-only choices; the
+library itself needs neither.
+
+CI (`.github/workflows/ci.yml`) installs Free Pascal on Ubuntu, builds
+and runs the suite, and fails on memory leaks. There is no Delphi
+compiler on hosted runners, so the Delphi side is validated manually.
+
+## Examples
+
+- `examples/console/` — dual-compiler console example.
+- `examples/delphi-vcl/` — Delphi-only VCL form (the library is not
+  VCL-bound; only the form is).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
